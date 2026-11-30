@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StockAlert — Portafolio & Alarmas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { background-color: #090d16; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra Superior -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-lg">
+          $
+        </div>
+        <div>
+          <h1 class="font-bold text-lg leading-tight tracking-tight">StockAlert</h1>
+          <p class="text-xs text-slate-400">EE. UU. (USD) & Chile (CLP)</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="statusBadge" class="text-xs px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
+          Modo Local (Demo)
+        </span>
+        <button onclick="abrirModalConexion()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg border border-slate-700 transition">
+          ⚙️ Conectar Nube
+        </button>
+        <button onclick="abrirModalAgregar()" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-3.5 py-2 rounded-lg transition">
+          + Agregar Acción
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenido Principal -->
+  <main class="max-w-5xl mx-auto w-full px-4 py-6 flex-1 space-y-6">
+
+    <!-- Tarjetas de Resumen -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Portafolio EE. UU. (USD)</span>
+          <span class="text-xs text-slate-500">NYSE / NASDAQ</span>
+        </div>
+        <div class="flex items-baseline justify-between mt-2">
+          <div id="totalUsd" class="text-2xl font-bold">$0.00</div>
+          <div id="pnlUsd" class="text-sm font-semibold text-slate-400">0.00%</div>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Portafolio Chile (CLP)</span>
+          <span class="text-xs text-slate-500">Bolsa de Santiago (.SN)</span>
+        </div>
+        <div class="flex items-baseline justify-between mt-2">
+          <div id="totalClp" class="text-2xl font-bold">$0</div>
+          <div id="pnlClp" class="text-sm font-semibold text-slate-400">0.00%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lista de Posiciones -->
+    <div>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold text-slate-200">Mis Posiciones Activas</h2>
+        <button onclick="simularPrecios()" class="text-xs text-sky-400 hover:text-sky-300">
+          🎲 Simular variación de precios
+        </button>
+      </div>
+
+      <div id="listaPosiciones" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Se llena dinámicamente -->
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Modal Agregar Acción -->
+  <div id="modalAgregar" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-lg">Nueva Posición</h3>
+        <button onclick="cerrarModalAgregar()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <form id="formAgregar" onsubmit="guardarAccion(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Mercado</label>
+            <select id="inpMercado" onchange="alCambiarMercado()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm">
+              <option value="US">EE. UU. (USD)</option>
+              <option value="CL">Chile (CLP)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Ticker (Símbolo)</label>
+            <input
+              id="inpTicker"
+              type="text"
+              list="sugerenciasTickers"
+              oninput="alEscribirTicker()"
+              required
+              placeholder="Ej: META o GOOG"
+              autocomplete="off"
+              class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm uppercase"
+            />
+            <datalist id="sugerenciasTickers"></datalist>
+          </div>
+        </div>
+
+        <!-- Chips rápidos de sugerencias -->
+        <div>
+          <span class="block text-[11px] text-slate-500 mb-1.5">Sugerencias rápidas (clic para rellenar):</span>
+          <div id="chipsSugerencias" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Cantidad</label>
+            <input id="inpCantidad" type="number" step="any" required placeholder="10" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Precio Compra</label>
+            <input id="inpCompra" type="number" step="any" required placeholder="185.50" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <div>
+            <label class="block text-xs text-emerald-400 mb-1">Alerta Subida (Take Profit)</label>
+            <input id="inpTp" type="number" step="any" placeholder="Opcional" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-rose-400 mb-1">Alerta Bajada (Stop Loss)</label>
+            <input id="inpSl" type="number" step="any" placeholder="Opcional" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="pt-3 flex justify-end gap-2">
+          <button type="button" onclick="cerrarModalAgregar()" class="px-4 py-2 text-sm text-slate-400 hover:text-white">Cancelar</button>
+          <button type="submit" class="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg">Guardar Acción</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Conexión Supabase -->
+  <div id="modalConexion" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-lg">Conectar Base de Datos</h3>
+        <button onclick="cerrarModalConexion()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">Pega tus credenciales de Supabase para sincronizar tus posiciones con el motor de alertas.</p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Supabase Project URL</label>
+          <input id="inpSbUrl" type="text" placeholder="https://xxxx.supabase.co" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Supabase Anon Public Key</label>
+          <input id="inpSbKey" type="password" placeholder="eyJhbGciOiJIUzI1NiIs..." class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div class="pt-2 flex justify-between">
+          <button onclick="desconectarSupabase()" class="text-xs text-rose-400 hover:underline">Usar modo local</button>
+          <button onclick="guardarConexionSupabase()" class="px-4 py-2 text-sm bg-sky-600 hover:bg-sky-500 text-white font-medium rounded-lg">Guardar y Conectar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+    const CATALOGO_TICKERS = [
+      // EE. UU. (USD)
+      { ticker: 'AAPL', nombre: 'Apple', mercado: 'US' },
+      { ticker: 'MSFT', nombre: 'Microsoft', mercado: 'US' },
+      { ticker: 'NVDA', nombre: 'NVIDIA', mercado: 'US' },
+      { ticker: 'META', nombre: 'Meta Platforms', mercado: 'US' },
+      { ticker: 'GOOG', nombre: 'Alphabet (Clase C)', mercado: 'US' },
+      { ticker: 'GOOGL', nombre: 'Alphabet (Clase A)', mercado: 'US' },
+      { ticker: 'AMZN', nombre: 'Amazon', mercado: 'US' },
+      { ticker: 'TSLA', nombre: 'Tesla', mercado: 'US' },
+      { ticker: 'NFLX', nombre: 'Netflix', mercado: 'US' },
+      { ticker: 'AMD', nombre: 'AMD', mercado: 'US' },
+      { ticker: 'INTC', nombre: 'Intel', mercado: 'US' },
+      { ticker: 'DIS', nombre: 'Walt Disney', mercado: 'US' },
+      { ticker: 'KO', nombre: 'Coca-Cola', mercado: 'US' },
+      { ticker: 'PEP', nombre: 'PepsiCo', mercado: 'US' },
+      { ticker: 'JPM', nombre: 'JPMorgan Chase', mercado: 'US' },
+      { ticker: 'V', nombre: 'Visa', mercado: 'US' },
+      { ticker: 'MA', nombre: 'Mastercard', mercado: 'US' },
+      { ticker: 'NKE', nombre: 'NIKE', mercado: 'US' },
+      { ticker: 'LULU', nombre: 'Lululemon', mercado: 'US' },
+      { ticker: 'SPY', nombre: 'SPDR S&P 500 ETF', mercado: 'US' },
+      { ticker: 'QQQ', nombre: 'Invesco QQQ ETF', mercado: 'US' },
+
+      // Chile (CLP - Bolsa de Santiago)
+      { ticker: 'SQM-B', nombre: 'SQM Serie B', mercado: 'CL' },
+      { ticker: 'COPEC', nombre: 'Copec', mercado: 'CL' },
+      { ticker: 'BSANTANDER', nombre: 'Banco Santander Chile', mercado: 'CL' },
+      { ticker: 'CHILE', nombre: 'Banco de Chile', mercado: 'CL' },
+      { ticker: 'BCI', nombre: 'Banco de Crédito e Inversiones', mercado: 'CL' },
+      { ticker: 'LTM', nombre: 'LATAM Airlines', mercado: 'CL' },
+      { ticker: 'CENCOSUD', nombre: 'Cencosud', mercado: 'CL' },
+      { ticker: 'FALABELLA', nombre: 'Falabella', mercado: 'CL' },
+      { ticker: 'RIPLEY', nombre: 'Ripley', mercado: 'CL' },
+      { ticker: 'AGUAS-A', nombre: 'Aguas Andinas A', mercado: 'CL' },
+      { ticker: 'ENELCHILE', nombre: 'Enel Chile', mercado: 'CL' },
+      { ticker: 'COLBUN', nombre: 'Colbún', mercado: 'CL' },
+      { ticker: 'CMPC', nombre: 'Empresas CMPC', mercado: 'CL' },
+      { ticker: 'VAPORES', nombre: 'CSAV / Vapores', mercado: 'CL' },
+      { ticker: 'MALLPLAZA', nombre: 'Mallplaza', mercado: 'CL' },
+      { ticker: 'PARAUCO', nombre: 'Parque Arauco', mercado: 'CL' }
+    ];
+
+    let supabaseClient = null;
+    let busquedaTimer = null;
+    let sugerenciasRemotas = [];
+    let posiciones = [
+      { id: '1', ticker: 'AAPL', mercado: 'US', cantidad: 5, precio_compra: 185, precio_actual: 212.5, take_profit: 230, stop_loss: 175 },
+      { id: '2', ticker: 'SQM-B.SN', mercado: 'CL', cantidad: 20, precio_compra: 38500, precio_actual: 41200, take_profit: 45000, stop_loss: 34000 }
+    ];
+
+    function initApp() {
+      actualizarSugerencias();
+      const url = localStorage.getItem('sb_url');
+      const key = localStorage.getItem('sb_key');
+      if (url && key) {
+        document.getElementById('inpSbUrl').value = url;
+        document.getElementById('inpSbKey').value = key;
+        supabaseClient = window.supabase.createClient(url, key);
+        const badge = document.getElementById('statusBadge');
+        badge.textContent = 'Conectado a Nube';
+        badge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
+        cargarDesdeSupabase();
+      } else {
+        renderizar();
+      }
+    }
+
+    async function buscarEnYahoo(consulta) {
+      if (!consulta || consulta.length < 2) {
+        sugerenciasRemotas = [];
+        actualizarSugerencias();
+        return;
+      }
+      try {
+        const res = await fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(consulta)}&quotesCount=10&newsCount=0`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const quotes = Array.isArray(data.quotes) ? data.quotes : [];
+
+        sugerenciasRemotas = quotes
+          .filter(q => q.symbol && (q.quoteType === 'EQUITY' || q.quoteType === 'ETF'))
+          .map(q => {
+            const esChile = q.symbol.toUpperCase().endsWith('.SN') || q.exchange === 'SGO';
+            const tickerLimpio = q.symbol.toUpperCase().replace(/\.SN$/, '');
+            return {
+              ticker: tickerLimpio,
+              nombre: q.shortname || q.longname || tickerLimpio,
+              mercado: esChile ? 'CL' : 'US'
+            };
+          });
+
+        actualizarSugerencias();
+      } catch (_) {
+        // Si el navegador bloquea la consulta externa, seguimos con el catálogo local
+      }
+    }
+
+    function actualizarSugerencias() {
+      const inpTicker = document.getElementById('inpTicker');
+      const mercadoSel = document.getElementById('inpMercado').value;
+      const datalist = document.getElementById('sugerenciasTickers');
+      const chips = document.getElementById('chipsSugerencias');
+
+      const consulta = inpTicker.value.trim().toUpperCase().replace(/\.SN$/, '');
+
+      const combinados = [...CATALOGO_TICKERS, ...sugerenciasRemotas].filter((item, idx, arr) =>
+        arr.findIndex(x => x.ticker === item.ticker && x.mercado === item.mercado) === idx
+      );
+
+      const filtrados = combinados.filter(item => {
+        const coincideTexto = !consulta ||
+          item.ticker.toUpperCase().includes(consulta) ||
+          item.nombre.toUpperCase().includes(consulta);
+        const coincideMercado = consulta ? true : item.mercado === mercadoSel;
+        return coincideTexto && coincideMercado;
+      });
+
+      const listaParaMostrar = filtrados.length > 0
+        ? filtrados.slice(0, 20)
+        : combinados.filter(item => item.mercado === mercadoSel).slice(0, 12);
+
+      datalist.innerHTML = listaParaMostrar
+        .map(item => `<option value="${item.ticker}">${item.ticker} — ${item.nombre} (${item.mercado})</option>`)
+        .join('');
+
+      chips.innerHTML = listaParaMostrar.slice(0, 6)
+        .map(item => `
+          <button
+            type="button"
+            onclick="seleccionarSugerencia('${item.ticker}', '${item.mercado}')"
+            class="text-[11px] px-2 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition"
+          >
+            ${item.ticker}
+          </button>
+        `)
+        .join('');
+    }
+
+    function seleccionarSugerencia(ticker, mercado) {
+      document.getElementById('inpMercado').value = mercado;
+      document.getElementById('inpTicker').value = ticker;
+      actualizarPlaceholderTicker();
+      actualizarSugerencias();
+    }
+
+    function alEscribirTicker() {
+      const inpTicker = document.getElementById('inpTicker');
+      const limpio = inpTicker.value.trim().toUpperCase().replace(/\.SN$/, '');
+      const todos = [...CATALOGO_TICKERS, ...sugerenciasRemotas];
+      const matchExacto = todos.find(item => item.ticker.toUpperCase() === limpio);
+
+      if (matchExacto) {
+        document.getElementById('inpMercado').value = matchExacto.mercado;
+        actualizarPlaceholderTicker();
+      }
+      actualizarSugerencias();
+
+      clearTimeout(busquedaTimer);
+      busquedaTimer = setTimeout(() => buscarEnYahoo(limpio), 250);
+    }
+
+    function alCambiarMercado() {
+      actualizarPlaceholderTicker();
+      actualizarSugerencias();
+    }
+
+    async function cargarDesdeSupabase() {
+      if (!supabaseClient) return;
+      const { data, error } = await supabaseClient.from('posiciones').select('*').order('actualizado_en', { ascending: false });
+      if (!error && data) {
+        posiciones = data;
+        renderizar();
+      }
+    }
+
+    function formatoMoneda(valor, mercado) {
+      if (mercado === 'CL') {
+        return '$' + Math.round(valor).toLocaleString('es-CL');
+      }
+      return '$' + Number(valor).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function renderizar() {
+      const contenedor = document.getElementById('listaPosiciones');
+      contenedor.innerHTML = '';
+
+      let invUsd = 0, actUsd = 0, invClp = 0, actClp = 0;
+
+      posiciones.forEach(p => {
+        const compra = Number(p.precio_compra);
+        const actual = Number(p.precio_actual || compra);
+        const cant = Number(p.cantidad);
+        const totalCompra = compra * cant;
+        const totalActual = actual * cant;
+        const diff = totalActual - totalCompra;
+        const pct = ((actual - compra) / compra) * 100;
+        const esPositivo = pct >= 0;
+
+        if (p.mercado === 'US') { invUsd += totalCompra; actUsd += totalActual; }
+        else { invClp += totalCompra; actClp += totalActual; }
+
+        const card = document.createElement('div');
+        card.className = 'bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4';
+        card.innerHTML = `
+          <div class="flex justify-between items-start">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-lg">${p.ticker}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">${p.mercado === 'CL' ? 'CLP' : 'USD'}</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">${cant} acciones · Compra: ${formatoMoneda(compra, p.mercado)}</p>
+            </div>
+            <div class="text-right">
+              <div class="font-bold text-lg">${formatoMoneda(actual, p.mercado)}</div>
+              <div class="text-xs font-semibold ${esPositivo ? 'text-emerald-400' : 'text-rose-400'}">
+                ${esPositivo ? '+' : ''}${pct.toFixed(2)}% (${esPositivo ? '+' : ''}${formatoMoneda(diff, p.mercado)})
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-3 border-t border-slate-800/80 text-xs">
+            <div class="flex gap-3 text-slate-400">
+              <span>🎯 TP: <strong class="text-emerald-400">${p.take_profit ? formatoMoneda(p.take_profit, p.mercado) : '—'}</strong></span>
+              <span>🛑 SL: <strong class="text-rose-400">${p.stop_loss ? formatoMoneda(p.stop_loss, p.mercado) : '—'}</strong></span>
+            </div>
+            <button onclick="eliminarAccion('${p.id}')" class="text-slate-500 hover:text-rose-400 transition">Eliminar</button>
+          </div>
+        `;
+        contenedor.appendChild(card);
+      });
+
+      actualizarResumen('totalUsd', 'pnlUsd', invUsd, actUsd, 'US');
+      actualizarResumen('totalClp', 'pnlClp', invClp, actClp, 'CL');
+    }
+
+    function actualizarResumen(idTotal, idPnl, inv, act, mercado) {
+      document.getElementById(idTotal).textContent = formatoMoneda(act, mercado);
+      const elPnl = document.getElementById(idPnl);
+      if (inv <= 0) {
+        elPnl.textContent = '0.00%';
+        elPnl.className = 'text-sm font-semibold text-slate-400';
+        return;
+      }
+      const pct = ((act - inv) / inv) * 100;
+      const diff = act - inv;
+      const pos = pct >= 0;
+      elPnl.textContent = `${pos ? '+' : ''}${pct.toFixed(2)}% (${pos ? '+' : ''}${formatoMoneda(diff, mercado)})`;
+      elPnl.className = `text-sm font-semibold ${pos ? 'text-emerald-400' : 'text-rose-400'}`;
+    }
+
+    async function guardarAccion(e) {
+      e.preventDefault();
+      const mercado = document.getElementById('inpMercado').value;
+      let ticker = document.getElementById('inpTicker').value.trim().toUpperCase();
+      if (mercado === 'CL' && !ticker.endsWith('.SN')) ticker += '.SN';
+
+      const nueva = {
+        ticker,
+        mercado,
+        cantidad: Number(document.getElementById('inpCantidad').value),
+        precio_compra: Number(document.getElementById('inpCompra').value),
+        precio_actual: Number(document.getElementById('inpCompra').value),
+        take_profit: document.getElementById('inpTp').value ? Number(document.getElementById('inpTp').value) : null,
+        stop_loss: document.getElementById('inpSl').value ? Number(document.getElementById('inpSl').value) : null
+      };
+
+      if (supabaseClient) {
+        await supabaseClient.from('posiciones').insert([nueva]);
+        await cargarDesdeSupabase();
+      } else {
+        nueva.id = String(Date.now());
+        posiciones.unshift(nueva);
+        renderizar();
+      }
+
+      document.getElementById('formAgregar').reset();
+      sugerenciasRemotas = [];
+      actualizarSugerencias();
+      cerrarModalAgregar();
+    }
+
+    async function eliminarAccion(id) {
+      if (supabaseClient) {
+        await supabaseClient.from('posiciones').delete().eq('id', id);
+        await cargarDesdeSupabase();
+      } else {
+        posiciones = posiciones.filter(p => p.id !== id);
+        renderizar();
+      }
+    }
+
+    function simularPrecios() {
+      posiciones = posiciones.map(p => {
+        const factor = 1 + (Math.random() * 0.08 - 0.04);
+        return { ...p, precio_actual: Number(p.precio_actual || p.precio_compra) * factor };
+      });
+      renderizar();
+    }
+
+    function actualizarPlaceholderTicker() {
+      const m = document.getElementById('inpMercado').value;
+      document.getElementById('inpTicker').placeholder = m === 'CL' ? 'Ej: SQM-B o COPEC' : 'Ej: META o GOOG';
+    }
+
+    function abrirModalAgregar() {
+      actualizarSugerencias();
+      document.getElementById('modalAgregar').classList.replace('hidden', 'flex');
+    }
+    function cerrarModalAgregar() { document.getElementById('modalAgregar').classList.replace('flex', 'hidden'); }
+    function abrirModalConexion() { document.getElementById('modalConexion').classList.replace('hidden', 'flex'); }
+    function cerrarModalConexion() { document.getElementById('modalConexion').classList.replace('flex', 'hidden'); }
+
+    function guardarConexionSupabase() {
+      const url = document.getElementById('inpSbUrl').value.trim();
+      const key = document.getElementById('inpSbKey').value.trim();
+      if (url && key) {
+        localStorage.setItem('sb_url', url);
+        localStorage.setItem('sb_key', key);
+        location.reload();
+      }
+    }
+
+    function desconectarSupabase() {
+      localStorage.removeItem('sb_url');
+      localStorage.removeItem('sb_key');
+      location.reload();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
