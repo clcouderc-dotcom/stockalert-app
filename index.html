@@ -3,6 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="StockAlert">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <title>StockAlert — Portafolio & Alarmas</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -14,7 +20,7 @@
 
   <!-- Barra Superior -->
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
-    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-3 flex-wrap">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-lg">
           $
@@ -24,10 +30,13 @@
           <p class="text-xs text-slate-400">EE. UU. (USD) & Chile (CLP)</p>
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <span id="statusBadge" class="text-xs px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
           Modo Local (Demo)
         </span>
+        <button id="btnActualizarPrecios" type="button" onclick="dispararWorkflow()" class="text-xs bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 text-white font-medium px-3 py-2 rounded-lg transition">
+          🔄 Actualizar Precios
+        </button>
         <button onclick="abrirModalConexion()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg border border-slate-700 transition">
           ⚙️ Conectar Nube
         </button>
@@ -40,6 +49,9 @@
 
   <!-- Contenido Principal -->
   <main class="max-w-5xl mx-auto w-full px-4 py-6 flex-1 space-y-6">
+
+    <!-- Estado de actualización vía GitHub Actions -->
+    <div id="estadoWorkflow" class="hidden text-xs px-4 py-2.5 rounded-xl border border-slate-800 bg-slate-900/90"></div>
 
     <!-- Tarjetas de Resumen -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -176,7 +188,79 @@
     </div>
   </div>
 
-<script>
+  <script>
+    const GITHUB_OWNER = "clcouderc-dotcom";
+    const GITHUB_REPO = "stockalert-app";
+    const WORKFLOW_FILE = "actualizar_precios.yml";
+    const BRANCH = "main";
+
+    function obtenerGithubToken() {
+      let token = localStorage.getItem("gh_token_stockalert");
+      if (!token) {
+        token = prompt("Pega tu GitHub Token (stockalert-dispatch) para este dispositivo:");
+        if (token && token.trim()) {
+          token = token.trim();
+          localStorage.setItem("gh_token_stockalert", token);
+        }
+      }
+      return token || "";
+    }
+
+    function mostrarEstadoWorkflow(mensaje, tipo = "info") {
+      const box = document.getElementById("estadoWorkflow");
+      box.classList.remove("hidden", "text-emerald-400", "border-emerald-500/30", "text-rose-400", "border-rose-500/30", "text-amber-400", "border-amber-500/30");
+      if (tipo === "ok") {
+        box.classList.add("text-emerald-400", "border-emerald-500/30");
+      } else if (tipo === "error") {
+        box.classList.add("text-rose-400", "border-rose-500/30");
+      } else {
+        box.classList.add("text-amber-400", "border-amber-500/30");
+      }
+      box.textContent = mensaje;
+    }
+
+    async function dispararWorkflow() {
+      const btn = document.getElementById("btnActualizarPrecios");
+      const token = obtenerGithubToken();
+      if (!token) {
+        mostrarEstadoWorkflow("Necesitas ingresar tu token de GitHub para lanzar la actualización.", "error");
+        return;
+      }
+      btn.disabled = true;
+      mostrarEstadoWorkflow("Disparando workflow actualizar_precios.yml en GitHub Actions...", "info");
+
+      const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ ref: BRANCH })
+        });
+
+        if (res.status === 204) {
+          mostrarEstadoWorkflow("Actualización lanzada en GitHub Actions. En unos segundos podrás ver los nuevos precios en Supabase.", "ok");
+          if (supabaseClient) {
+            setTimeout(() => cargarDesdeSupabase(), 12000);
+          }
+        } else {
+          if (res.status === 401) {
+            localStorage.removeItem("gh_token_stockalert");
+          }
+          const detalle = await res.text();
+          mostrarEstadoWorkflow(`Error ${res.status} al disparar el workflow: ${detalle || "Revisa el token y los permisos de Actions."}`, "error");
+        }
+      } catch (err) {
+        mostrarEstadoWorkflow(`Error de conexión: ${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     const CATALOGO_TICKERS = [
       // EE. UU. (USD)
       { ticker: 'AAPL', nombre: 'Apple', mercado: 'US' },
@@ -507,6 +591,14 @@
     }
 
     initApp();
+  </script>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
